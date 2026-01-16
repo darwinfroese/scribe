@@ -48,6 +48,9 @@ type UI struct {
 
 	sessionIDs []int
 
+	filterEnabled  bool // tracks if filter is active
+	todaySessionID int  // cached today's session ID
+
 	theme *theme.Theme
 }
 
@@ -87,6 +90,12 @@ type TaskService interface {
 
 	GetAllSessionIDs(reverse bool) []int
 	SessionDisplayString(id int) string
+
+	// Filter methods for planned tasks
+	GetTodaySessionID() int
+	GetFilteredIncompleteTaskIDs(sortOrder int) []int
+	GetFilteredCompletedTaskIDs(sortOrder int) []int
+	GetFilteredSessionIDs() []int
 
 	SaveNote(contents string)
 	GetNote() string
@@ -221,6 +230,45 @@ func (ui *UI) parseColors(text string) string {
 	text = strings.ReplaceAll(text, fmt.Sprintf("%s::", Task.SubTextColorKey), fmt.Sprintf("%s::", ui.theme.SubText))
 
 	return text
+}
+
+func (ui *UI) toggleFilter() {
+	ui.filterEnabled = !ui.filterEnabled
+
+	// Cache today's session ID when filter enabled
+	if ui.filterEnabled {
+		ui.todaySessionID = ui.taskService.GetTodaySessionID()
+	}
+
+	ui.refresh()
+	ui.updateFilterStatus()
+}
+
+func (ui *UI) updateFilterStatus() {
+	if ui.filterEnabled {
+		hiddenCount := ui.calculateHiddenTaskCount()
+		ui.todoList.SetTitle(fmt.Sprintf(" Todo Tasks (%d hidden) ", hiddenCount))
+		ui.completedList.SetTitle(fmt.Sprintf(" Completed Tasks (%d hidden) ", hiddenCount))
+		ui.sessionList.SetTitle(" Sessions (filtered) ")
+	} else {
+		ui.todoList.SetTitle(" Todo Tasks ")
+		ui.completedList.SetTitle(" Completed Tasks ")
+		ui.sessionList.SetTitle(" Sessions ")
+	}
+}
+
+func (ui *UI) calculateHiddenTaskCount() int {
+	if !ui.filterEnabled {
+		return 0
+	}
+
+	allTasks := len(ui.taskService.GetIncompleteTaskIDs(ui.todoListSortOrder)) +
+		len(ui.taskService.GetCompletedTaskIDs(Task.SortOrderCompletedDateDesc))
+
+	filteredTasks := len(ui.taskService.GetFilteredIncompleteTaskIDs(ui.todoListSortOrder)) +
+		len(ui.taskService.GetFilteredCompletedTaskIDs(Task.SortOrderCompletedDateDesc))
+
+	return allTasks - filteredTasks
 }
 
 func createTree() *tview.TreeView {

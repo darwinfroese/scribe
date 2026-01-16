@@ -120,6 +120,7 @@ The following keybinds are available in Scribe:
 - **s**: sorts the tasks in descending order of priority
 - **S (shift+s)**: sorts the tasks in ascending order of priority
 - **p**: marks a task as "planned" for the session
+- **f**: toggles filter to show only planned tasks for today's session
 - **n**: opens the notes editor dialog for the session
 - **x**: deletes a task
 

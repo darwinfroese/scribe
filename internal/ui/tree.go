@@ -155,10 +155,18 @@ func (ui *UI) refreshTaskTree(tree *tree, filter bool) {
 
 	if filter {
 		sortOrder = ui.todoListSortOrder
-		ids = ui.taskService.GetIncompleteTaskIDs(sortOrder)
+		if ui.filterEnabled {
+			ids = ui.taskService.GetFilteredIncompleteTaskIDs(sortOrder)
+		} else {
+			ids = ui.taskService.GetIncompleteTaskIDs(sortOrder)
+		}
 	} else {
 		sortOrder = Task.SortOrderCompletedDateDesc
-		ids = ui.taskService.GetCompletedTaskIDs(sortOrder)
+		if ui.filterEnabled {
+			ids = ui.taskService.GetFilteredCompletedTaskIDs(sortOrder)
+		} else {
+			ids = ui.taskService.GetCompletedTaskIDs(sortOrder)
+		}
 	}
 
 	tree.GetRoot().ClearChildren()

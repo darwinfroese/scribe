@@ -22,7 +22,12 @@ func (ui *UI) refreshSessionList(list *list) {
 	originalIndex := list.GetCurrentItem()
 	list.Clear()
 
-	sessionIDs := ui.taskService.GetAllSessionIDs(true)
+	var sessionIDs []int
+	if ui.filterEnabled {
+		sessionIDs = ui.taskService.GetFilteredSessionIDs()
+	} else {
+		sessionIDs = ui.taskService.GetAllSessionIDs(true)
+	}
 
 	if len(sessionIDs) == 0 {
 		list.AddItem("No Sessions!", "", 0, nil)
@@ -84,6 +89,10 @@ func (ui *UI) genericTreeInputHandler(event *tcell.EventKey) *tcell.EventKey {
 
 	case 'n':
 		ui.showNoteForm()
+		return nil
+
+	case 'f':
+		ui.toggleFilter()
 		return nil
 
 	case 'q':
