@@ -626,3 +626,22 @@ func getPriorityColor(priority int) string {
 		return "black"
 	}
 }
+
+// Filter methods for planned tasks
+func (service *Service) GetTodaySessionID() int {
+	session := service.getOrCreateTodaysSession()
+	return session.ID
+}
+
+func (service *Service) GetFilteredIncompleteTaskIDs(sortOrder int) []int {
+	return service.GetIncompleteTaskIDsForSession(service.GetTodaySessionID())
+}
+
+func (service *Service) GetFilteredCompletedTaskIDs(sortOrder int) []int {
+	return service.GetCompletedTaskIDsForSession(service.GetTodaySessionID())
+}
+
+func (service *Service) GetFilteredSessionIDs() []int {
+	todaySessionID := service.GetTodaySessionID()
+	return []int{todaySessionID}
+}
