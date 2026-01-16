@@ -144,6 +144,38 @@ func (ui *UI) findNode(root *tview.TreeNode, id int) *tview.TreeNode {
 	return children[idx]
 }
 
+func (ui *UI) findNodeRecursive(root *tview.TreeNode, id int) *tview.TreeNode {
+	// Check direct children first
+	children := root.GetChildren()
+	for _, child := range children {
+		if child.GetReference() != nil {
+			childTask := child.GetReference().(*task)
+			if childTask.id == id {
+				return child
+			}
+		}
+	}
+
+	// Recursively search in children
+	for _, child := range children {
+		if result := ui.findNodeRecursive(child, id); result != nil {
+			return result
+		}
+	}
+
+	return nil
+}
+
+func (ui *UI) isNodeInTree(tree *tree, node *tview.TreeNode) bool {
+	if node == nil || node.GetReference() == nil {
+		return false
+	}
+
+	task := node.GetReference().(*task)
+	target := ui.findNodeRecursive(tree.GetRoot(), task.id)
+	return target != nil
+}
+
 func (ui *UI) refreshTrees() {
 	ui.refreshTaskTree(ui.todoList, hideCompleted)
 	ui.refreshTaskTree(ui.completedList, hideIncomplete)
@@ -152,6 +184,12 @@ func (ui *UI) refreshTrees() {
 func (ui *UI) refreshTaskTree(tree *tree, filter bool) {
 	var ids []int
 	var sortOrder int
+
+	// Store current focused task for restoration
+	var currentTaskID int = -1
+	if tree.focusedNode != nil && tree.focusedNode.GetReference() != nil {
+		currentTaskID = tree.focusedNode.GetReference().(*task).id
+	}
 
 	if filter {
 		sortOrder = ui.todoListSortOrder
@@ -171,10 +209,15 @@ func (ui *UI) refreshTaskTree(tree *tree, filter bool) {
 
 	tree.GetRoot().ClearChildren()
 
-	for _, id := range ids {
-		if !ui.taskService.HasParent(id) {
-			// children should be caught recursively
-			ui.addNode(tree.GetRoot(), id, sortOrder)
+	if ui.filterEnabled {
+		// When filtering, we need to build the tree differently to include parents of filtered tasks
+		ui.addFilteredNodes(tree.GetRoot(), ids, sortOrder)
+	} else {
+		// Normal tree building
+		for _, id := range ids {
+			if !ui.taskService.HasParent(id) {
+				ui.addNode(tree.GetRoot(), id, sortOrder)
+			}
 		}
 	}
 
@@ -188,7 +231,16 @@ func (ui *UI) refreshTaskTree(tree *tree, filter bool) {
 		return
 	}
 
-	if tree.focusedNode == nil {
+	// Try to restore the previously focused task
+	var restoredNode *tview.TreeNode
+	if currentTaskID != -1 {
+		restoredNode = ui.findNodeRecursive(tree.GetRoot(), currentTaskID)
+	}
+
+	if restoredNode != nil {
+		tree.focusedNode = restoredNode
+	} else if tree.focusedNode == nil || !ui.isNodeInTree(tree, tree.focusedNode) {
+		// focusedNode is stale or nil, select first available task
 		tree.focusedNode = tree.GetRoot().GetChildren()[0]
 	}
 }
@@ -211,6 +263,83 @@ func (ui *UI) addNode(base *tview.TreeNode, id, sortOrder int) {
 			ui.addNode(node, child, sortOrder)
 		}
 	}
+}
+
+func (ui *UI) addFilteredNodes(root *tview.TreeNode, filteredIDs []int, sortOrder int) {
+	filteredSet := make(map[int]bool)
+	for _, id := range filteredIDs {
+		filteredSet[id] = true
+	}
+
+	// Build a map of all tasks that need to be shown (including parents)
+	tasksToShow := make(map[int]bool)
+	for _, id := range filteredIDs {
+		// Add the filtered task itself
+		tasksToShow[id] = true
+		// Add all parents in the chain
+		parentID := id
+		for ui.taskService.HasParent(parentID) {
+			parentID = ui.taskService.GetParent(parentID)
+			tasksToShow[parentID] = true
+		}
+	}
+
+	// Get ALL tasks in proper sort order, then filter to only show what we need
+	var allIDs []int
+	if root == ui.todoList.GetRoot() {
+		allIDs = ui.taskService.GetIncompleteTaskIDs(sortOrder)
+	} else {
+		allIDs = ui.taskService.GetCompletedTaskIDs(sortOrder)
+	}
+
+	// Add root-level tasks in the correct order
+	for _, id := range allIDs {
+		if !ui.taskService.HasParent(id) && tasksToShow[id] {
+			ui.addFilteredNode(root, id, filteredSet, sortOrder)
+		}
+	}
+}
+
+func (ui *UI) addFilteredNode(base *tview.TreeNode, id int, filteredSet map[int]bool, sortOrder int) {
+	text := ui.parseColors(ui.taskService.DisplayString(id))
+	task := &task{id, text}
+
+	listItemText := ui.parseColors(ui.taskService.DisplayString(id))
+	node := tview.NewTreeNode(listItemText).
+		SetSelectedTextStyle(tcell.StyleDefault.Foreground(theme.Color(ui.theme.TextFocus)).Background(theme.Color(ui.theme.BackgroundFocus))).
+		SetReference(task)
+
+	base.AddChild(node)
+
+	if ui.taskService.HasChildren(id) {
+		children := ui.taskService.GetChildren(id, sortOrder)
+
+		for _, child := range children {
+			// Only add children that are in the filtered set or have filtered descendants
+			if ui.shouldIncludeInFilteredTree(child, filteredSet) {
+				ui.addFilteredNode(node, child, filteredSet, sortOrder)
+			}
+		}
+	}
+}
+
+func (ui *UI) shouldIncludeInFilteredTree(id int, filteredSet map[int]bool) bool {
+	// Include if the task itself is filtered
+	if filteredSet[id] {
+		return true
+	}
+
+	// Include if any descendant is filtered
+	if ui.taskService.HasChildren(id) {
+		children := ui.taskService.GetChildren(id, 0) // sortOrder doesn't matter here
+		for _, child := range children {
+			if ui.shouldIncludeInFilteredTree(child, filteredSet) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func (ui *UI) wipInputHandler(event *tcell.EventKey) *tcell.EventKey {
